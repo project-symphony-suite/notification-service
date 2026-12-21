@@ -28,6 +28,64 @@ const server = createServer(
         : path === '/ready'
           ? { status: 'ready' }
           : undefined;
+    if (request.method === 'POST' && path === '/v1/notifications/send') {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      request.on('data', (chunk: Buffer) => {
+        size += chunk.length;
+        if (size <= 8192) chunks.push(chunk);
+      });
+      request.on('end', () => {
+        try {
+          if (size > 8192) {
+            response.statusCode = 413;
+            response.end(JSON.stringify({ error: 'request_too_large' }));
+            return;
+          }
+          const input: unknown = JSON.parse(
+            Buffer.concat(chunks).toString('utf8'),
+          );
+          if (
+            typeof input !== 'object' ||
+            input === null ||
+            !('channel' in input) ||
+            !('recipient' in input) ||
+            !('body' in input) ||
+            typeof input.channel !== 'string' ||
+            typeof input.recipient !== 'string' ||
+            typeof input.body !== 'string' ||
+            !input.recipient.trim() ||
+            !input.body.trim() ||
+            input.recipient.length > 320 ||
+            input.body.length > 4000
+          ) {
+            response.statusCode = 400;
+            response.end(JSON.stringify({ error: 'invalid_notification' }));
+            return;
+          }
+          const sender = senders[input.channel as keyof typeof senders];
+          if (!sender) {
+            response.statusCode = 400;
+            response.end(JSON.stringify({ error: 'unsupported_channel' }));
+            return;
+          }
+          void sender
+            .send({ recipient: input.recipient, body: input.body })
+            .then((receipt) => {
+              response.statusCode = 202;
+              response.end(JSON.stringify({ status: 'accepted', ...receipt }));
+            })
+            .catch(() => {
+              response.statusCode = 503;
+              response.end(JSON.stringify({ error: 'provider_unavailable' }));
+            });
+        } catch {
+          response.statusCode = 400;
+          response.end(JSON.stringify({ error: 'invalid_json' }));
+        }
+      });
+      return;
+    }
     const status = result ? 200 : path === '/metrics' ? 200 : 404;
     response.statusCode = status;
     if (path === '/metrics') {

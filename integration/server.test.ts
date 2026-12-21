@@ -34,7 +34,7 @@ async function waitForServer(url: string): Promise<void> {
   throw new Error(`server did not become ready at ${url}`);
 }
 
-describe('API gateway HTTP integration', () => {
+describe('notification HTTP integration', () => {
   beforeAll(async () => {
     const port = await reservePort();
     baseUrl = `http://127.0.0.1:${port}`;
@@ -58,5 +58,22 @@ describe('API gateway HTTP integration', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('x-request-id')).toBeTruthy();
     expect(await response.json()).toEqual({ status: 'ok' });
+  });
+
+  it('accepts a notification through the configured simulator port', async () => {
+    const response = await fetch(`${baseUrl}/v1/notifications/send`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        channel: 'email',
+        recipient: 'user@example.test',
+        body: 'Booking confirmed',
+      }),
+    });
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({
+      status: 'accepted',
+      provider: 'simulator-email',
+    });
   });
 });

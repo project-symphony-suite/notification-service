@@ -1,12 +1,12 @@
 # Notification Service
 
-TypeScript/Node.js operational scaffold for Project Symphony. It exposes health, readiness and metrics endpoints and defines provider-neutral email, SMS and push ports with a deterministic simulator adapter. No real provider or domain notification workflow is enabled.
+TypeScript/Node.js notification service with health, readiness, metrics, provider-neutral email/SMS/push ports, simulator adapters, and a synchronous HTTP delivery slice. Queue workers and real provider configuration are Phase 5 work; no real provider is contacted.
 
 ## Requirements and run
 
 Use Node 22.14.0 and npm 10.9.2. Run `npm ci`, then `npm run dev`. `PORT` defaults to 8080.
 
-`GET /health`, `/ready` and `/metrics` expose process health, process-only readiness and a Prometheus metric. Responses include `X-Request-ID` and requests are logged as JSON. SIGTERM shuts down gracefully.
+`GET /health`, `/ready` and `/metrics` expose process health, process-only readiness and a Prometheus metric. `POST /v1/notifications/send` accepts `{ "channel", "recipient", "body" }` and returns a simulator receipt. Responses include `X-Request-ID`; request logs omit payloads. SIGTERM shuts down gracefully.
 
 ## Quality gates
 
