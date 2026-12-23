@@ -1,6 +1,6 @@
 # Notification Service
 
-TypeScript/Node.js notification service with health, readiness, metrics, provider-neutral email/SMS/push ports, simulator adapters, and a synchronous HTTP delivery slice. Queue workers and real provider configuration are Phase 5 work; no real provider is contacted.
+TypeScript/Node.js notification service with health, readiness, metrics, provider-neutral email/SMS/push ports, simulator adapters, and a synchronous HTTP delivery slice. A separate worker handles booking and payment events. All delivery uses simulators.
 
 ## Requirements and run
 
@@ -10,7 +10,7 @@ Use Node 22.14.0 and npm 10.9.2. Run `npm ci`, then `npm run dev`. `PORT` defaul
 
 ## Quality gates
 
-Run `npm run hooks` once, then `npm run check`. The standard commands cover formatting, lint, type checking, unit/adapter contract tests, HTTP integration tests, build and scans (`npm audit` and Gitleaks). Do not bypass Git hooks.
+Start the local dependencies and create the service database as described below. Run `npm run hooks` once, then `npm run check`. The standard commands cover formatting, lint, type checking, unit/adapter contract tests, HTTP integration tests, build and scans (`npm audit` and Gitleaks). Do not bypass Git hooks.
 
 ## Container
 
@@ -19,3 +19,26 @@ Build with `docker build -t notification-service:local .`; run with `docker run 
 ## Pull request checks
 
 GitHub runs `Required quality` on pull requests and merge groups using `npm run check`. Locally, run the same checks with the dependencies above, then run `bash scripts/scan-image.sh` with Docker running. Docker pulls Trivy 0.69.3 automatically. A high or critical image vulnerability or a scan failure blocks this check. Fix the underlying issue and rerun the checks before merging.
+
+## Phase 5 worker
+
+Use the platform Kafka, RabbitMQ and PostgreSQL profiles, a dedicated `notification` database owned by the `notification` role, and the local-only defaults in `.env.example`. Export overrides in the shell. Provision Kafka topics `ps.booking.v1`, `ps.payment.v1` and `ps.notification.v1.dlq` first. The worker does not create them. Use the platform event contract with aggregate UUID keys, an event UUID and a UTC event timestamp. No customer address or raw event is copied to a queue or log.
+
+```sh
+go install github.com/amacneil/dbmate/v2@v2.39.0
+make migrate migrate-status
+npm ci
+npm run build
+npm run worker
+```
+
+Run the HTTP process separately with `npm start`. Its readiness covers HTTP only. For the container worker override the command with `node dist/worker.js` and provide reachable broker and database URLs. SIGTERM stops consumption and drains active work. On infrastructure failure the worker exits nonzero for supervisor restart. Check broker health, topic provisioning, database ownership and migrations before restarting.
+
+The additive migration creates the notification inbox and attempt history. Apply it before starting the worker. Roll back the application by stopping the worker and keeping rows for replay. Use forward migrations for shared data. The test suite runs the migration in an isolated PostgreSQL schema with unique Kafka topics and RabbitMQ queues and removes them afterward.
+
+### Delivery guarantees
+
+- Kafka group `ps.notification.v1` validates booking creation and cancellation and payment authorization and failure. A single PostgreSQL insert stores both the inbox key and pending work. Duplicates conflict on the event ID and have no additional effect. Invalid events go to the Kafka dead-letter topic with source coordinates and a reason. Recover the original from Kafka within retention. Offsets advance only after durable handling. A database outage triggers bounded retries with jitter, then leaves the record uncommitted.
+- The relay locks due rows, publishes persistent jobs to `ps.notification.v1.dispatch`, waits for broker confirmation, and marks them queued. The consumer locks each row before checking state and attempt number. It acknowledges only after the attempt transaction commits. This tolerates repeated publication and redelivery. A simulator receipt uses the event ID as an idempotency key. A future external provider must honor that key to avoid duplicates across a crash after sending.
+- Transient failures reschedule in PostgreSQL after one and two seconds plus jitter. Permanent failures and third failures go to `ps.notification.v1.dispatch.dlq`. Malformed RabbitMQ tasks are rejected to the same queue. Inspect `notification_attempts` and the source event before remediation. DLQ entries may repeat across crashes. No automatic replay of dead rows occurs.
+- Inspect backlog with `SELECT status, count(*) FROM notifications GROUP BY status`. Run `npm run test-integration` for HTTP, Kafka duplicates, poison routing, retries, and confirmed dead letters. GitHub provisions disposable dependencies and runs the same integration suite inside `npm run check`.

@@ -1,4 +1,8 @@
-export type Message = { recipient: string; body: string };
+export type Message = {
+  recipient: string;
+  body: string;
+  idempotencyKey?: string;
+};
 export type DeliveryReceipt = { provider: string; messageId: string };
 
 export interface EmailSender {
@@ -20,7 +24,9 @@ export class SimulatorSender implements EmailSender, SmsSender, PushSender {
       throw new Error('recipient and body are required');
     return {
       provider: `simulator-${this.channel}`,
-      messageId: `${this.channel}-${Buffer.from(message.recipient).toString('hex').slice(0, 16)}`,
+      messageId:
+        message.idempotencyKey ??
+        `${this.channel}-${Buffer.from(message.recipient).toString('hex').slice(0, 16)}`,
     };
   }
 }
