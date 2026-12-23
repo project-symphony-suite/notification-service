@@ -12,18 +12,34 @@ const common = z.object({
 const booking = common.extend({
   aggregate_type: z.literal('booking'),
   producer: z.literal('booking-service'),
-  event_type: z.enum(['booking.created', 'booking.cancelled']),
+  event_type: z.enum([
+    'booking.created',
+    'booking.cancelled',
+    'booking.confirmed',
+    'booking.expired',
+  ]),
   payload: z.object({
     booking_id: uuid,
     property_unit_id: uuid,
     customer_user_id: uuid,
     revision: z.int(),
+    payment_id: uuid.optional(),
+    amount_minor: z.int().positive().optional(),
+    currency: z
+      .string()
+      .regex(/^[A-Z]{3}$/)
+      .optional(),
+    expires_at: z.iso.datetime().optional(),
   }),
 });
 const payment = common.extend({
   aggregate_type: z.literal('payment'),
   producer: z.literal('payment-service'),
-  event_type: z.enum(['payment.authorized', 'payment.failed']),
+  event_type: z.enum([
+    'payment.authorized',
+    'payment.failed',
+    'payment.voided',
+  ]),
   payload: z.object({
     payment_id: uuid,
     booking_id: uuid,
@@ -32,6 +48,23 @@ const payment = common.extend({
     currency: z.string().regex(/^[A-Z]{3}$/),
   }),
 });
+function validBooking(event: z.infer<typeof booking>): boolean {
+  const { revision, payment_id, currency, amount_minor, expires_at } =
+    event.payload;
+  const fields = [payment_id, currency, amount_minor, expires_at];
+  const legacy = fields.every((value) => value === undefined);
+  if (event.event_type === 'booking.created') {
+    return (
+      revision === 1 && (legacy || fields.every((value) => value !== undefined))
+    );
+  }
+  if (event.event_type === 'booking.cancelled') {
+    if (legacy) return revision === 2;
+    return payment_id !== undefined && (revision === 2 || revision === 3);
+  }
+  return revision === 2 && payment_id !== undefined;
+}
+
 export type Notification = {
   eventId: string;
   customerId: string;
@@ -61,10 +94,7 @@ export function decode(
   )
     return null;
   if (e.aggregate_type === 'booking') {
-    if (
-      e.aggregate_id !== e.payload.booking_id ||
-      e.payload.revision !== (e.event_type === 'booking.created' ? 1 : 2)
-    )
+    if (e.aggregate_id !== e.payload.booking_id || !validBooking(e))
       return null;
   } else if (e.aggregate_id !== e.payload.payment_id) return null;
   return {
