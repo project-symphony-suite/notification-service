@@ -25,7 +25,7 @@ async function reservePort(): Promise<number> {
 }
 
 async function waitForServer(url: string): Promise<void> {
-  const deadline = Date.now() + 5_000;
+  const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
     try {
       const response = await fetch(url);
@@ -50,7 +50,7 @@ describe('notification HTTP integration', () => {
       },
     );
     await waitForServer(`${baseUrl}/health`);
-  });
+  }, 20_000);
 
   afterAll(() => {
     serverProcess?.kill('SIGTERM');

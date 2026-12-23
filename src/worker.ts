@@ -16,18 +16,22 @@ function fatal(): never {
   process.exit(1);
 }
 database.on('error', fatal);
-const stop = await start(
-  settings,
-  new PostgresInbox(database),
-  senders.push,
-  fatal,
-).catch(fatal);
-console.log('Notification worker started');
-async function shutdown() {
+try {
+  const stop = await start(
+    settings,
+    new PostgresInbox(database),
+    senders.push,
+    fatal,
+  );
+  console.log('Notification worker started');
+  await new Promise<void>((resolveSignal) => {
+    process.once('SIGTERM', resolveSignal);
+    process.once('SIGINT', resolveSignal);
+  });
   const watchdog = setTimeout(fatal, 15000);
   await stop();
   await database.end();
   clearTimeout(watchdog);
+} catch {
+  fatal();
 }
-process.once('SIGTERM', () => void shutdown().catch(fatal));
-process.once('SIGINT', () => void shutdown().catch(fatal));

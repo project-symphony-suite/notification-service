@@ -164,21 +164,27 @@ export async function start(
         channel.nack(message, false, false);
         return;
       }
-      active = inbox
-        .deliver(parsed.eventId, parsed.attempt, sender, queue)
-        .then(() => {
+      active = (async () => {
+        try {
+          await inbox.deliver(parsed.eventId, parsed.attempt, sender, queue);
           channel.ack(message);
-        })
-        .catch(fail);
+        } catch {
+          fail();
+        }
+      })();
     },
     { noAck: false },
   );
   const relay = async () => {
-    while (!stopping) {
-      if (!(await inbox.publishNext(queue))) await delay(150);
+    try {
+      while (!stopping) {
+        if (!(await inbox.publishNext(queue))) await delay(150);
+      }
+    } catch {
+      fail();
     }
   };
-  const polling = relay().catch(fail);
+  const polling = relay();
   return async () => {
     stopping = true;
     await consumer.disconnect();

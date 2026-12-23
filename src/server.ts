@@ -3,6 +3,7 @@ import {
   type IncomingMessage,
   type ServerResponse,
 } from 'node:http';
+import { callbackify } from 'node:util';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
@@ -42,7 +43,7 @@ export function buildServer() {
         size += chunk.length;
         if (size <= 8192) chunks.push(chunk);
       });
-      request.on('end', () => {
+      const deliver = callbackify(async () => {
         try {
           if (size > 8192) {
             response.statusCode = 413;
@@ -79,20 +80,26 @@ export function buildServer() {
             response.end(JSON.stringify({ error: 'unsupported_channel' }));
             return;
           }
-          senders[input.channel]
-            .send({ recipient: input.recipient, body: input.body })
-            .then((receipt) => {
-              response.statusCode = 202;
-              response.end(JSON.stringify({ status: 'accepted', ...receipt }));
-            })
-            .catch(() => {
-              response.statusCode = 503;
-              response.end(JSON.stringify({ error: 'provider_unavailable' }));
+          try {
+            const receipt = await senders[input.channel].send({
+              recipient: input.recipient,
+              body: input.body,
             });
+            response.statusCode = 202;
+            response.end(JSON.stringify({ status: 'accepted', ...receipt }));
+          } catch {
+            response.statusCode = 503;
+            response.end(JSON.stringify({ error: 'provider_unavailable' }));
+          }
         } catch {
           response.statusCode = 400;
           response.end(JSON.stringify({ error: 'invalid_json' }));
         }
+      });
+      request.on('end', () => {
+        deliver((error: unknown) => {
+          if (error) response.destroy();
+        });
       });
       return;
     }
