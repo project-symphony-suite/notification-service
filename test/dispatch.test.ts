@@ -35,13 +35,13 @@ it('accepts compatible payment fields but rejects mismatched identities and inva
 });
 it('distinguishes permanent failures and bounded backoff', async () => {
   const transient = {
-    async send() {
-      throw new Error();
+    send() {
+      return Promise.reject(new Error());
     },
   };
   const permanent = {
-    async send() {
-      throw new PermanentFailure();
+    send() {
+      return Promise.reject(new PermanentFailure());
     },
   };
   expect((await send(event, 1, permanent)).outcome).toBe('dead');

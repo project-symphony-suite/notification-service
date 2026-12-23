@@ -48,3 +48,12 @@ If a rollout fails, pause the worker and retain the expanded constraint and dura
 - The relay locks due rows, publishes persistent jobs to `ps.notification.v1.dispatch`, waits for broker confirmation, and marks them queued. The consumer locks each row before checking state and attempt number. It acknowledges only after the attempt transaction commits. This tolerates repeated publication and redelivery. A simulator receipt uses the event ID as an idempotency key. A future external provider must honor that key to avoid duplicates across a crash after sending.
 - Transient failures reschedule in PostgreSQL after one and two seconds plus jitter. Permanent failures and third failures go to `ps.notification.v1.dispatch.dlq`. Malformed RabbitMQ tasks are rejected to the same queue. Inspect `notification_attempts` and the source event before remediation. DLQ entries may repeat across crashes. No automatic replay of dead rows occurs.
 - Inspect backlog with `SELECT status, count(*) FROM notifications GROUP BY status`. Run `npm run test-integration` for HTTP, Kafka duplicates, poison routing, retries, and confirmed dead letters. GitHub provisions disposable dependencies and runs the same integration suite inside `npm run check`.
+
+## Required quality checks
+
+Run `npm run check` before pushing. The GitHub **Required quality** job runs
+the same checks, followed by the image scan. TypeScript and type-aware ESLint
+check source, tests and Vitest configs, including unsafe operations and
+unhandled promises. Use `async` and `await` with `try/catch/finally` in place of promise chains. `npm run test:quality` runs unit and integration tests
+together with strict rejection handling. V8 coverage must reach 80% of lines
+and 75% of branches across all source files.

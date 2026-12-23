@@ -71,6 +71,7 @@ jobs:
       - run: go install github.com/amacneil/dbmate/v2@v2.39.0
       - run: make migrate migrate-status
       - run: npm ci
-      - run: npm run check
+      - name: Strict analysis, coverage, integration tests and scans
+        run: npm run check
       - name: Build and scan production image
         run: bash scripts/scan-image.sh
