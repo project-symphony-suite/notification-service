@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -53,6 +53,26 @@ it('deduplicates Kafka records, retries once and isolates invalid events and per
         [randomUUID(), 'booking.unknown', randomUUID()],
       ),
     ).rejects.toMatchObject({ constraint: 'notification_event_type' });
+    const inbox = new PostgresInbox(db);
+    const pending = randomUUID();
+    await inbox.record({
+      eventId: pending,
+      eventType: 'booking.created',
+      customerId: randomUUID(),
+    });
+    const offline = {
+      publish: vi
+        .fn<() => Promise<void>>()
+        .mockRejectedValue(new Error('offline')),
+    };
+    await expect(inbox.publishNext(offline)).rejects.toThrow('offline');
+    await inbox.deliver(pending, 1, senders.push, offline);
+    const rolledBack = await db.query<{ status: string; attempts: number }>(
+      'SELECT status,attempts FROM notifications WHERE event_id=$1',
+      [pending],
+    );
+    expect(rolledBack.rows).toEqual([{ status: 'pending', attempts: 0 }]);
+    await db.query('DELETE FROM notifications WHERE event_id=$1', [pending]);
     await admin.connect();
     await admin.createTopics({
       topics: topics.map((topic) => ({

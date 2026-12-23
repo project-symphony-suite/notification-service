@@ -30,6 +30,17 @@ it('accepts compatible payment fields but rejects mismatched identities and inva
   expect(decode('payment', id, JSON.stringify(source))?.eventId).toBe(id);
   expect(decode('payment', randomUUID(), JSON.stringify(source))).toBeNull();
   expect(decode('booking', id, JSON.stringify(source))).toBeNull();
+  expect(decode('payment', id, undefined)).toBeNull();
+  expect(
+    decode(
+      'payment',
+      id,
+      JSON.stringify({
+        ...source,
+        payload: { ...source.payload, payment_id: randomUUID() },
+      }),
+    ),
+  ).toBeNull();
   source.payload.amount_minor = 0;
   expect(decode('payment', id, JSON.stringify(source))).toBeNull();
 });
