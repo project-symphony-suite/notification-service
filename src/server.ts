@@ -3,6 +3,8 @@ import {
   type IncomingMessage,
   type ServerResponse,
 } from 'node:http';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { senders } from './senders.js';
 
@@ -13,13 +15,18 @@ const port = Number(process.env.PORT ?? '8080');
 if (!Number.isInteger(port) || port < 1 || port > 65535)
   throw new Error('PORT must be 1..65535');
 
-const server = createServer(
-  (request: IncomingMessage, response: ServerResponse) => {
+export function buildServer() {
+  return createServer((request: IncomingMessage, response: ServerResponse) => {
     const requestId = randomUUID();
-    const path = new URL(
-      request.url ?? '/',
-      `http://${request.headers.host ?? 'localhost'}`,
-    ).pathname;
+    request.on('error', () => {
+      response.destroy();
+    });
+    const path = URL.parse(request.url ?? '/', 'http://localhost')?.pathname;
+    if (!path) {
+      response.writeHead(400);
+      response.end();
+      return;
+    }
     response.setHeader('X-Request-ID', requestId);
     response.setHeader('Content-Type', 'application/json; charset=utf-8');
     const result =
@@ -63,13 +70,16 @@ const server = createServer(
             response.end(JSON.stringify({ error: 'invalid_notification' }));
             return;
           }
-          const sender = senders[input.channel as keyof typeof senders];
-          if (!sender) {
+          if (
+            input.channel !== 'email' &&
+            input.channel !== 'sms' &&
+            input.channel !== 'push'
+          ) {
             response.statusCode = 400;
             response.end(JSON.stringify({ error: 'unsupported_channel' }));
             return;
           }
-          void sender
+          senders[input.channel]
             .send({ recipient: input.recipient, body: input.body })
             .then((receipt) => {
               response.statusCode = 202;
@@ -98,8 +108,13 @@ const server = createServer(
     process.stdout.write(
       `${JSON.stringify({ level: 'info', request_id: requestId, method: request.method, path, status })}\n`,
     );
-  },
-);
-
-server.listen(port, '0.0.0.0');
-process.on('SIGTERM', () => server.close(() => process.exit(0)));
+  });
+}
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(resolve(process.argv[1])).href
+) {
+  const server = buildServer();
+  server.listen(port, '0.0.0.0');
+  process.on('SIGTERM', () => server.close(() => process.exit(0)));
+}

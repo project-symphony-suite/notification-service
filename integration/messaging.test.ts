@@ -35,7 +35,7 @@ it('deduplicates Kafka records, retries once and isolates invalid events and per
   const rabbit = await amqp.connect(config.rabbit, { timeout: 5000 });
   const channel = await rabbit.createChannel();
   let stop: (() => Promise<void>) | undefined;
-  let failure = false;
+  const workerState = { failed: false };
   try {
     await db.query('CREATE SCHEMA ' + prefix);
     for (const file of readdirSync('db/migrations')
@@ -85,7 +85,7 @@ it('deduplicates Kafka records, retries once and isolates invalid events and per
         },
       },
       () => {
-        failure = true;
+        workerState.failed = true;
       },
     );
     const event = {
@@ -149,10 +149,10 @@ it('deduplicates Kafka records, retries once and isolates invalid events and per
       const result = await db.query(
         "SELECT status FROM notifications WHERE status IN ('sent','dead')",
       );
-      if (result.rowCount === 3 || failure) break;
+      if (result.rowCount === 3 || workerState.failed) break;
       await delay(200);
     }
-    expect(failure).toBe(false);
+    expect(workerState.failed).toBe(false);
     expect(
       (
         await db.query(

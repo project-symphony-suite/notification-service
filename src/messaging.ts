@@ -34,16 +34,17 @@ async function confirmed(
   let timer: NodeJS.Timeout | undefined;
   try {
     await new Promise<void>((resolve, reject) => {
-      timer = setTimeout(
-        () => reject(new Error('RabbitMQ confirmation timeout')),
-        5000,
-      );
+      timer = setTimeout(() => {
+        reject(new Error('RabbitMQ confirmation timeout'));
+      }, 5000);
       channel.sendToQueue(
         queue,
         body,
         { persistent: true, mandatory: true },
-        (error: unknown) =>
-          error ? reject(new Error('RabbitMQ rejected message')) : resolve(),
+        (error: unknown) => {
+          if (error) reject(new Error('RabbitMQ rejected message'));
+          else resolve();
+        },
       );
     });
   } finally {
@@ -165,7 +166,9 @@ export async function start(
       }
       active = inbox
         .deliver(parsed.eventId, parsed.attempt, sender, queue)
-        .then(() => channel.ack(message))
+        .then(() => {
+          channel.ack(message);
+        })
         .catch(fail);
     },
     { noAck: false },

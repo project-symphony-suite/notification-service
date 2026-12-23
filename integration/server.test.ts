@@ -16,7 +16,10 @@ async function reservePort(): Promise<number> {
     throw new Error('failed to reserve a TCP port');
   }
   await new Promise<void>((resolve, reject) => {
-    server.close((error) => (error ? reject(error) : resolve()));
+    server.close((error) => {
+      if (error) reject(error);
+      else resolve();
+    });
   });
   return address.port;
 }
@@ -37,7 +40,7 @@ async function waitForServer(url: string): Promise<void> {
 describe('notification HTTP integration', () => {
   beforeAll(async () => {
     const port = await reservePort();
-    baseUrl = `http://127.0.0.1:${port}`;
+    baseUrl = `http://127.0.0.1:${String(port)}`;
     serverProcess = spawn(
       process.execPath,
       ['--import', 'tsx', 'src/server.ts'],
