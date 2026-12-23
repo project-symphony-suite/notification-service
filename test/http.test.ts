@@ -76,3 +76,39 @@ it('rejects unparseable paths and destroys disconnected responses', () => {
     socket.destroy();
   }
 });
+
+it('treats a missing URL as the root rather than serving health', () => {
+  const socket = new Socket();
+  try {
+    const request = new IncomingMessage(socket);
+    delete request.url;
+    const response = new ServerResponse(request);
+    server.emit('request', request, response);
+    expect(response.statusCode).toBe(404);
+    expect(response.writableEnded).toBe(true);
+  } finally {
+    socket.destroy();
+  }
+});
+
+it('destroys the response when even the error reply cannot be written', async () => {
+  const socket = new Socket();
+  try {
+    const request = new IncomingMessage(socket);
+    request.url = '/v1/notifications/send';
+    request.method = 'POST';
+    const response = new ServerResponse(request);
+    vi.spyOn(response, 'end').mockImplementationOnce(() => {
+      throw new Error('write failed');
+    });
+    server.emit('request', request, response);
+    request.emit('data', Buffer.from('{'));
+    request.emit('end');
+    await vi.waitFor(() => {
+      expect(response.destroyed).toBe(true);
+    });
+    expect(response.statusCode).toBe(400);
+  } finally {
+    socket.destroy();
+  }
+});
