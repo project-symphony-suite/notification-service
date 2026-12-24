@@ -1,7 +1,16 @@
+import { z } from 'zod';
+import { readFileSync } from 'node:fs';
 import { it, expect } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { send, PermanentFailure } from '../src/dispatch.js';
 import { decode } from '../src/events.js';
+const catalog = z
+  .object({ supported: z.array(z.string()), rejected: z.array(z.string()) })
+  .parse(
+    JSON.parse(
+      readFileSync(new URL('./currency-v1.json', import.meta.url), 'utf8'),
+    ),
+  );
 const id = randomUUID();
 const event = {
   eventId: id,
@@ -41,6 +50,13 @@ it('accepts compatible payment fields but rejects mismatched identities and inva
       }),
     ),
   ).toBeNull();
+  for (const currency of [...catalog.supported, ...catalog.rejected]) {
+    source.payload.currency = currency;
+    expect(decode('payment', id, JSON.stringify(source)) !== null).toBe(
+      catalog.supported.includes(currency),
+    );
+  }
+  source.payload.currency = 'USD';
   source.payload.amount_minor = 0;
   expect(decode('payment', id, JSON.stringify(source))).toBeNull();
 });
@@ -96,6 +112,11 @@ it('accepts legacy events and complete creation details, rejects partial or inva
   expect(booking('booking.created', 1, {})).not.toBeNull();
   expect(booking('booking.cancelled', 2, {})).not.toBeNull();
   expect(booking('booking.created', 1, fields)).not.toBeNull();
+  for (const currency of [...catalog.supported, ...catalog.rejected]) {
+    expect(
+      booking('booking.created', 1, { ...fields, currency }) !== null,
+    ).toBe(catalog.supported.includes(currency));
+  }
   for (const key of Object.keys(fields)) {
     expect(
       booking('booking.created', 1, { ...fields, [key]: undefined }),
