@@ -57,3 +57,9 @@ check source, tests and Vitest configs, including unsafe operations and
 unhandled promises. Use `async` and `await` with `try/catch/finally` in place of promise chains. `npm run test:quality` runs unit and integration tests
 together with strict rejection handling. V8 coverage must exceed 95% for both lines
 and branches (minimum reported value 95.01%) across all source files.
+
+## Currency v1
+
+Use exact uppercase codes from [the shared currency fixture](https://github.com/project-symphony-suite/project-symphony/blob/main/contracts/events/currency-v1.json).
+Refresh the local catalog and test fixture together before enabling new codes in producers.
+Legacy bookings without payment fields remain valid. Unsupported codes follow the invalid-event path.
